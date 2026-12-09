@@ -33,7 +33,7 @@ Usa siempre estos nombres (Batuta, Iris, Euler, Vera) al explicar el sistema: co
 | Para qué | Comando |
 |---|---|
 | Instalar | `pip install -r requirements.txt pytest` |
-| Pruebas (sin llaves) | `pytest -q` → debe decir `34 passed` o más |
+| Pruebas (sin llaves) | `pytest -q` → debe decir `35 passed` o más |
 | Cadena en simulación | `python analizar.py AAPL --simulacion` |
 | Revisar configuración | `python verificar_configuracion.py` (`--yahoo` prueba Yahoo Finance) |
 | Una opción del menú | `python analizar.py AAPL --seccion tecnico` |
@@ -61,5 +61,6 @@ Cuando te pidan ejecutar o probar la actividad, sigue este orden y reporta cada 
 - `mesa/telegram_io.py` Bot API (menú, botones, envío de PDF) · `mesa/comandos.py` interpreta comandos y botones
 - `notebook/` Ruta A (Colab). Se genera con `python scripts/generar_notebook.py`: corre el script cada vez
   que cambies algo en `mesa/` (la prueba `test_notebook_sincronizado` avisa si se te olvida)
-- `revisar_telegram.py` lo usa GitHub Actions cada 10 minutos (funciona con la computadora apagada)
+- `revisar_telegram.py` lo usa GitHub Actions cada 10 minutos (funciona con la computadora apagada); con
+  `ESCUCHAR_MINUTOS=8` se queda escuchando y responde botones al instante
 - `.github/workflows/` automatizaciones · `tests/` pruebas en simulación

@@ -226,3 +226,29 @@ def test_notebook_sincronizado():
         with open(os.path.join(raiz, ruta), encoding="utf-8") as f:
             assert f.read().rstrip("\n") == contenido, f"{ruta} cambió: corre python scripts/generar_notebook.py"
     assert not any("alphavantage" in c.lower() for c in celdas)
+
+
+def test_modo_escucha_responde_botones_al_instante(monkeypatch):
+    """En Actions, tras revisar lo pendiente, escucha unos minutos y atiende botones apenas llegan."""
+    import revisar_telegram as rt
+    tandas = [[],                                                             # revisión inicial: nada
+              [{"update_id": 20, "callback_query": {"id": "a", "data": "tecnico|AAPL",
+                                                     "message": {"chat": {"id": 111}}}}],
+              [{"update_id": 21, "message": {"chat": {"id": 111}, "text": "/kpis msft"}}]]
+    llamadas, confirmados, enviados = [], [], []
+
+    def obtener(offset=None, espera=0):
+        llamadas.append(offset)
+        return tandas.pop(0) if tandas else []
+    monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "token-de-prueba")
+    monkeypatch.setattr(config, "MAX_MENSAJES_ESCUCHA", 2)                  # termina tras 2 mensajes
+    for nombre, valor in [("verificar_bot", lambda: "bot"), ("preparar_polling", lambda: None),
+                          ("configurar_menu", lambda: None), ("obtener_mensajes", obtener),
+                          ("confirmar_leidos", confirmados.append)]:
+        monkeypatch.setattr(rt, nombre, valor)
+    monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: enviados.append(texto))
+    monkeypatch.setattr(comandos, "responder_boton", lambda *a: None)
+    rt.main(escuchar_segundos=60)
+    assert confirmados == [20, 21] and llamadas[2] == 21                     # el offset avanza
+    assert any("3. TÉCNICO" in t for t in enviados) and any("1. KPIS" in t for t in enviados)
