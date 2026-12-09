@@ -60,41 +60,114 @@ def test_cadena_completa_output_es_input():
         assert json.load(f)["ticker"] == "MSFT"
 
 
-def test_mcp_caido_usa_respaldo_demo(monkeypatch):
+def test_yahoo_caido_usa_respaldo_demo(monkeypatch):
     monkeypatch.setattr(config, "MODO_SIMULACION", False)
 
-    def falla(*args, **kwargs):
+    def falla(ticker):
         raise ConnectionError("sin red")
-    monkeypatch.setattr(agentes, "llamar_claude", falla)
-    ficha, herramientas = agentes.agente_recolector("AAPL")
-    assert "DEMO" in ficha["fuente"] and herramientas == []
+    monkeypatch.setattr(agentes, "obtener_ficha_yahoo", falla)
+    ficha, consultas = agentes.agente_recolector("AAPL")
+    assert "DEMO" in ficha["fuente"] and consultas == []
 
 
-def test_agentes_reales_encadenan_con_claude_simulado(monkeypatch):
-    """Imita las respuestas de Claude para revisar el camino 'real' sin gastar llaves."""
+FICHA_YAHOO = {"nombre": "IBM", "sector": "Tech", "precio": 250.5, "cierre_anterior": 252.5,
+               "pe_ratio": 40.1, "beta": 0.7, "max_52s": 300, "min_52s": 200, "margen_neto": 0.12,
+               "deuda_capital": 220.0, "peg": 0.9, "precio_objetivo": 275.55,
+               "historico": {"fechas": [f"2026-01-{i:02d}" for i in range(1, 31)],
+                             "cierres": [240 + i * 0.5 for i in range(30)]}}
+
+
+def test_agentes_reales_encadenan_con_yahoo_y_claude_simulados(monkeypatch):
+    """Imita Yahoo Finance y Claude para revisar el camino 'real' sin internet ni llaves."""
     monkeypatch.setattr(config, "MODO_SIMULACION", False)
+    monkeypatch.setattr(agentes, "obtener_ficha_yahoo", lambda t: dict(FICHA_YAHOO))
 
-    def claude_falso(system, mensaje, usar_mcp=False, max_tokens=900):
-        if usar_mcp:
-            return ('{"nombre":"IBM","sector":"Tech","precio":"250.5","cambio_pct":"-0.8%",'
-                    '"pe_ratio":"40.1","beta":"0.7","max_52s":"300","min_52s":"200"}', ["GLOBAL_QUOTE"])
+    def claude_falso(system, mensaje, max_tokens=900):
         if "Analista" in system:
             datos = json.loads(mensaje)
-            assert datos["indicadores"]["posicion_rango_52s_pct"] == 50.5   # recibió la entrega 1
-            return '{"lectura_precio":"a","lectura_riesgo":"b","lectura_valuacion":"c","pregunta_para_investigar":"d"}', []
-        assert '"lectura_precio": "a"' in mensaje                           # recibió la entrega 2
-        return "IBM: nota sin descargo", []
+            assert datos["indicadores"]["kpis"]["posicion_rango_52s_pct"] == 50.5   # recibió la entrega 1
+            assert "historico" in datos["ficha"]                                   # resumido, no 250 precios
+            return ('{"kpis":"a","fundamental":"b","tecnico":"c","valuacion":"d",'
+                    '"pregunta_para_investigar":"e"}')
+        assert '"kpis": "a"' in mensaje                                            # recibió la entrega 2
+        return "IBM: nota sin descargo"
 
     monkeypatch.setattr(agentes, "llamar_claude", claude_falso)
     r = pl.pipeline("IBM", avisar=lambda t: None)
-    assert r["herramientas_mcp"] == ["GLOBAL_QUOTE"]
-    assert r["entrega_1_ficha"]["fuente"] == "Alpha Vantage vía MCP"
+    assert r["consultas_yahoo"] and r["entrega_1_ficha"]["fuente"] == agentes.FUENTE_REAL
     assert r["entrega_3_nota"].endswith(agentes.DESCARGO)                   # el descargo se garantiza
+
+
+def test_bloques_fundamental_y_valuacion():
+    ind = agentes.calcular_indicadores(FICHA_YAHOO)
+    assert ind["kpis"]["cambio_pct"] == -0.79                               # 250.5/252.5 - 1
+    assert ind["fundamental"]["margen_neto_pct"] == 12.0
+    assert ind["fundamental"]["deuda_capital_veces"] == 2.2
+    assert ind["fundamental"]["semaforo_deuda"].startswith("🔴")
+    assert ind["valuacion"]["potencial_vs_objetivo_pct"] == 10.0             # 275.55/250.5 - 1
+    assert ind["valuacion"]["lectura_peg"].startswith("🟢")
+
+
+def test_indicadores_tecnicos():
+    from mesa import indicadores as ix
+    subiendo = [float(i) for i in range(1, 260)]
+    assert ix.rsi(subiendo) == 100.0
+    assert ix.media_movil([1, 2, 3, 4], 2) == 3.5
+    assert round(ix.rendimiento([100, 110], 1), 6) == 10.0
+    assert ix.caida_maxima([100, 120, 90, 130]) == -25.0
+    t = ix.bloque_tecnico({"historico": {"cierres": subiendo}})
+    assert t["tendencia"].startswith("🟢") and t["lectura_rsi"].startswith("🔴")
+    assert t["macd"] > 0 and t["sma200"] is not None
+
+
+@pytest.mark.parametrize("seccion, titulo", [("kpis", "1. KPIS"), ("fundamental", "2. FUNDAMENTAL"),
+                                             ("tecnico", "3. TÉCNICO"), ("valuacion", "4. VALUACIÓN")])
+def test_cada_opcion_del_menu(seccion, titulo):
+    r = pl.pipeline("AAPL", avisar=lambda t: None, seccion=seccion)
+    assert titulo in r["entrega_3_nota"] and agentes.DESCARGO in r["entrega_3_nota"]
+    assert r["seccion"] == seccion and seccion in r["archivo"]
+
+
+def test_reporte_pdf(tmp_path):
+    r = pl.pipeline("AAPL", avisar=lambda t: None, pdf=True)
+    with open(r["pdf"], "rb") as f:
+        contenido = f.read()
+    assert contenido.startswith(b"%PDF") and len(contenido) > 20_000
+
+
+@pytest.mark.parametrize("texto, esperado", [("/tecnico@MiBot msft", ("tecnico", "msft")),
+                                             ("3 nvda", ("tecnico", "nvda")), ("/KPIS aapl", ("kpis", "aapl")),
+                                             ("/valuación x", ("valuacion", "x")), ("hola", (None, ""))])
+def test_interpretar_comandos(texto, esperado):
+    assert comandos.interpretar(texto) == esperado
+
+
+def test_menu_con_botones_y_boton_pulsado(monkeypatch):
+    enviados, docs = [], []
+    monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: enviados.append((texto, teclado)))
+    monkeypatch.setattr(comandos, "enviar_documento", lambda chat, ruta, leyenda="": docs.append(ruta))
+    monkeypatch.setattr(comandos, "responder_boton", lambda *a: None)
+    monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
+
+    comandos.atender({"chat": {"id": 111}, "text": "/menu aapl"})
+    botones = [b for fila in enviados[-1][1] for b in fila]
+    assert [b[0].split(" ", 1)[1] for b in botones][:4] == ["KPIs", "Fundamental", "Técnico", "Valuación"]
+    assert ("📄 PDF", "pdf|AAPL") in botones
+
+    r = comandos.atender_actualizacion({"update_id": 1, "callback_query": {
+        "id": "x", "data": "valuacion|AAPL", "message": {"chat": {"id": 111}}}})
+    assert r["seccion"] == "valuacion" and "4. VALUACIÓN" in enviados[-1][0]
+
+    comandos.atender({"chat": {"id": 111}, "text": "/pdf aapl"})
+    assert docs and docs[-1].endswith(".pdf")
+
+    comandos.atender({"chat": {"id": 111}, "text": "/kpis"})
+    assert "Falta el ticker" in enviados[-1][0]
 
 
 def test_bot_ignora_chats_ajenos_y_responde_ayuda(monkeypatch):
     enviados = []
-    monkeypatch.setattr(comandos, "enviar", lambda chat, texto: enviados.append((chat, texto)))
+    monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: enviados.append((chat, texto)))
     monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
     assert comandos.atender({"chat": {"id": 999}, "text": "/analiza AAPL"}) is None
     assert enviados[-1][1] == "Este bot es privado."
@@ -115,9 +188,10 @@ def test_revision_de_github_actions_atiende_y_confirma(monkeypatch):
     monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "token-de-prueba")
     monkeypatch.setattr(rt, "verificar_bot", lambda: "bot_prueba")
     monkeypatch.setattr(rt, "preparar_polling", lambda: None)
+    monkeypatch.setattr(rt, "configurar_menu", lambda: None)
     monkeypatch.setattr(rt, "obtener_mensajes", lambda: pendientes)
     monkeypatch.setattr(rt, "confirmar_leidos", confirmados.append)
-    monkeypatch.setattr(comandos, "enviar", lambda chat, texto: enviados.append(texto))
+    monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: enviados.append(texto))
     rt.main()
     assert confirmados == [10, 11, 12]                      # NVDA queda para la siguiente revisión
     assert sum(agentes.DESCARGO in t for t in enviados) == 2  # AAPL y MSFT recibieron su nota
@@ -139,3 +213,16 @@ def test_los_agentes_se_presentan_con_su_nombre():
     for nombre in ("Batuta", "Iris", "Euler", "Vera"):
         assert nombre in texto
     assert r["entrega_3_nota"].startswith(agentes.FIRMA_VERA)
+
+
+def test_notebook_sincronizado():
+    """El notebook de Colab copia los módulos de mesa/ con %%writefile: deben ser idénticos."""
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(raiz, "notebook", "Mesa_Financiera_Telegram.ipynb"), encoding="utf-8") as f:
+        celdas = ["".join(c["source"]) for c in json.load(f)["cells"] if c["cell_type"] == "code"]
+    escritos = {c.split("\n", 1)[0].split()[1]: c.split("\n", 1)[1] for c in celdas if c.startswith("%%writefile")}
+    assert {"mesa/agentes.py", "mesa/datos_yahoo.py", "mesa/reporte_pdf.py", "mesa/comandos.py"} <= set(escritos)
+    for ruta, contenido in escritos.items():
+        with open(os.path.join(raiz, ruta), encoding="utf-8") as f:
+            assert f.read().rstrip("\n") == contenido, f"{ruta} cambió: corre python scripts/generar_notebook.py"
+    assert not any("alphavantage" in c.lower() for c in celdas)

@@ -1,5 +1,6 @@
 # Mesa Financiera en la nube: funciona con tu computadora apagada.
-#  · Cada 10 minutos revisa si escribiste /analiza TICKER en Telegram y responde.
+#  · Cada 10 minutos revisa tus comandos de Telegram (/menu, /kpis, /fundamental, /tecnico,
+#    /valuacion, /analiza, /pdf) y los botones del menú, y responde.
 #  · También puedes lanzarlo a mano (incluso desde la app de GitHub en tu celular):
 #    Actions → mesa-financiera → Run workflow → escribe el ticker.
 name: mesa-financiera
@@ -13,6 +14,15 @@ on:
         description: "Ticker a analizar (déjalo vacío para solo revisar Telegram)"
         required: false
         default: "AAPL"
+      seccion:
+        description: "Opción del menú"
+        type: choice
+        options: [completo, kpis, fundamental, tecnico, valuacion]
+        default: completo
+      pdf:
+        description: "Generar y enviar el reporte PDF (análisis completo)"
+        type: boolean
+        default: false
       simulacion:
         description: "Modo simulación (sin gastar llaves)"
         type: boolean
@@ -33,9 +43,10 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      ALPHAVANTAGE_API_KEY: ${{ secrets.ALPHAVANTAGE_API_KEY }}
       MODO_SIMULACION: ${{ inputs.simulacion && '1' || '0' }}
       TICKER: ${{ inputs.ticker }}  # se pasa como variable, nunca se pega dentro del comando
+      SECCION: ${{ inputs.seccion }}
+      PDF: ${{ inputs.pdf && '1' || '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -47,7 +58,11 @@ jobs:
 
       - name: Analizar el ticker indicado a mano
         if: github.event_name == 'workflow_dispatch' && env.TICKER != ''
-        run: python analizar.py "$TICKER" --telegram
+        run: |
+          ARGS=(--telegram)
+          if [ -n "$PDF" ]; then ARGS+=(--pdf)
+          elif [ -n "$SECCION" ] && [ "$SECCION" != "completo" ]; then ARGS+=(--seccion "$SECCION"); fi
+          python analizar.py "$TICKER" "${ARGS[@]}"
 
       - name: Revisar mensajes pendientes en Telegram
         run: python revisar_telegram.py

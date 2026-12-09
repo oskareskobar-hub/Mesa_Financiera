@@ -1,4 +1,7 @@
 """Comunicación con Telegram mediante la Bot API (solo peticiones HTTP, sin librerías extra)."""
+import json
+import os
+
 import requests
 
 from . import config
@@ -12,13 +15,55 @@ def _url(metodo):
     return f"https://api.telegram.org/bot{config.TELEGRAM_BOT_TOKEN}/{metodo}"
 
 
-def enviar(chat_id, texto):
-    respuesta = requests.post(_url("sendMessage"),
-                              data={"chat_id": chat_id, "text": texto[:LIMITE_MENSAJE]}, timeout=20)
+# Menú azul de Telegram (botón "Menú" junto al cuadro de texto)
+COMANDOS_MENU = [
+    ("menu", "Menú con botones: 1 KPIs · 2 Fundamental · 3 Técnico · 4 Valuación"),
+    ("kpis", "1. KPIs de mercado · ejemplo: /kpis AAPL"),
+    ("fundamental", "2. Análisis fundamental · ejemplo: /fundamental AAPL"),
+    ("tecnico", "3. Análisis técnico · ejemplo: /tecnico AAPL"),
+    ("valuacion", "4. Valuación · ejemplo: /valuacion AAPL"),
+    ("analiza", "Análisis completo de los 3 agentes · /analiza AAPL"),
+    ("pdf", "Reporte PDF completo · ejemplo: /pdf AAPL"),
+    ("ayuda", "Cómo usar la Mesa Financiera"),
+]
+
+
+def _revisar(respuesta, que):
     datos = respuesta.json()
     if not datos.get("ok"):
-        raise RuntimeError(f"Telegram rechazó el mensaje: {datos.get('description')}")
+        raise RuntimeError(f"Telegram rechazó {que}: {datos.get('description')}")
     return datos
+
+
+def enviar(chat_id, texto, teclado=None):
+    """Envía texto. teclado = lista de filas de botones [(texto, callback_data), ...] (opcional)."""
+    datos = {"chat_id": chat_id, "text": texto[:LIMITE_MENSAJE]}
+    if teclado:
+        datos["reply_markup"] = json.dumps({"inline_keyboard": [
+            [{"text": t, "callback_data": d} for t, d in fila] for fila in teclado]})
+    return _revisar(requests.post(_url("sendMessage"), data=datos, timeout=20), "el mensaje")
+
+
+def enviar_documento(chat_id, ruta, leyenda=""):
+    """Envía un archivo (el reporte PDF) al chat."""
+    with open(ruta, "rb") as archivo:
+        respuesta = requests.post(_url("sendDocument"), data={"chat_id": chat_id, "caption": leyenda[:1000]},
+                                  files={"document": (os.path.basename(ruta), archivo, "application/pdf")},
+                                  timeout=60)
+    return _revisar(respuesta, "el documento")
+
+
+def responder_boton(callback_id, texto=""):
+    """Quita el 'relojito' del botón que se pulsó."""
+    requests.post(_url("answerCallbackQuery"), data={"callback_query_id": callback_id, "text": texto},
+                  timeout=20)
+
+
+def configurar_menu():
+    """Registra los comandos en el botón 'Menú' de Telegram (se puede llamar las veces que sea)."""
+    comandos = [{"command": c, "description": d} for c, d in COMANDOS_MENU]
+    return _revisar(requests.post(_url("setMyCommands"), data={"commands": json.dumps(comandos)}, timeout=20),
+                    "el menú de comandos")
 
 
 def verificar_bot():
@@ -36,7 +81,7 @@ def preparar_polling():
 
 def obtener_mensajes(offset=None, espera=0):
     """Mensajes pendientes. Telegram los guarda hasta 24 h si nadie los lee."""
-    parametros = {"timeout": espera}
+    parametros = {"timeout": espera, "allowed_updates": json.dumps(["message", "callback_query"])}
     if offset is not None:
         parametros["offset"] = offset
     datos = requests.get(_url("getUpdates"), params=parametros, timeout=espera + 15).json()
