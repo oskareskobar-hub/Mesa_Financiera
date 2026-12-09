@@ -145,7 +145,8 @@ def test_interpretar_comandos(texto, esperado):
 def test_menu_con_botones_y_boton_pulsado(monkeypatch):
     enviados, docs = [], []
     monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: enviados.append((texto, teclado)))
-    monkeypatch.setattr(comandos, "enviar_documento", lambda chat, ruta, leyenda="": docs.append(ruta))
+    monkeypatch.setattr(comandos, "enviar_documento",
+                        lambda chat, ruta, leyenda="", teclado=None: docs.append(ruta))
     monkeypatch.setattr(comandos, "responder_boton", lambda *a: None)
     monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
 
@@ -226,3 +227,78 @@ def test_notebook_sincronizado():
         with open(os.path.join(raiz, ruta), encoding="utf-8") as f:
             assert f.read().rstrip("\n") == contenido, f"{ruta} cambió: corre python scripts/generar_notebook.py"
     assert not any("alphavantage" in c.lower() for c in celdas)
+
+
+def test_modo_escucha_responde_botones_al_instante(monkeypatch):
+    """En Actions, tras revisar lo pendiente, escucha unos minutos y atiende botones apenas llegan."""
+    import revisar_telegram as rt
+    tandas = [[],                                                             # revisión inicial: nada
+              [{"update_id": 20, "callback_query": {"id": "a", "data": "tecnico|AAPL",
+                                                     "message": {"chat": {"id": 111}}}}],
+              [{"update_id": 21, "message": {"chat": {"id": 111}, "text": "/kpis msft"}}]]
+    llamadas, confirmados, enviados = [], [], []
+
+    def obtener(offset=None, espera=0):
+        llamadas.append(offset)
+        return tandas.pop(0) if tandas else []
+    monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "token-de-prueba")
+    monkeypatch.setattr(config, "MAX_MENSAJES_ESCUCHA", 2)                  # termina tras 2 mensajes
+    for nombre, valor in [("verificar_bot", lambda: "bot"), ("preparar_polling", lambda: None),
+                          ("configurar_menu", lambda: None), ("obtener_mensajes", obtener),
+                          ("confirmar_leidos", confirmados.append)]:
+        monkeypatch.setattr(rt, nombre, valor)
+    monkeypatch.setattr(comandos, "enviar", lambda chat, texto, teclado=None: enviados.append(texto))
+    monkeypatch.setattr(comandos, "responder_boton", lambda *a: None)
+    rt.main(escuchar_segundos=60)
+    assert confirmados == [20, 21] and llamadas[2] == 21                     # el offset avanza
+    assert any("3. TÉCNICO" in t for t in enviados) and any("1. KPIS" in t for t in enviados)
+
+
+@pytest.mark.parametrize("texto", ["/kpis aapl", "/fundamental aapl", "/tecnico aapl", "/valuacion aapl",
+                                   "/analiza aapl", "/pdf aapl", "4 msft"])
+def test_cada_reporte_termina_con_los_botones(monkeypatch, texto):
+    """Después de cualquier reporte, lo ÚLTIMO que llega a Telegram trae los botones del menú."""
+    salida = []
+    monkeypatch.setattr(comandos, "enviar", lambda chat, t, teclado=None: salida.append(("texto", teclado)))
+    monkeypatch.setattr(comandos, "enviar_documento",
+                        lambda chat, ruta, leyenda="", teclado=None: salida.append(("pdf", teclado)))
+    monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
+    comandos.atender({"chat": {"id": 111}, "text": texto})
+    tipo, teclado = salida[-1]
+    assert teclado == comandos.teclado_menu(texto.split()[1].upper())
+    assert tipo == ("pdf" if "pdf" in texto else "texto")
+
+
+def test_error_tambien_ofrece_los_botones(monkeypatch):
+    salida = []
+    monkeypatch.setattr(comandos, "enviar", lambda chat, t, teclado=None: salida.append((t, teclado)))
+    monkeypatch.setattr(config, "TELEGRAM_CHAT_ID", "111")
+
+    def falla(*a, **k):
+        raise ConnectionError("sin red")
+    monkeypatch.setattr(comandos, "pipeline", falla)
+    with pytest.raises(ConnectionError):
+        comandos.atender({"chat": {"id": 111}, "text": "/kpis aapl"})
+    assert "No pude completar" in salida[-1][0] and salida[-1][1] == comandos.teclado_menu("AAPL")
+
+
+def test_pdf_se_envia_a_telegram_con_botones(monkeypatch, tmp_path):
+    from mesa import telegram_io
+    capturado = {}
+
+    class Respuesta:
+        def json(self):
+            return {"ok": True}
+
+    def post(url, data=None, files=None, timeout=None):
+        capturado.update(url=url, data=data, files=files)
+        return Respuesta()
+    monkeypatch.setattr(config, "TELEGRAM_BOT_TOKEN", "token-de-prueba")
+    monkeypatch.setattr(telegram_io.requests, "post", post)
+    ruta = tmp_path / "r.pdf"
+    ruta.write_bytes(b"%PDF-1.4")
+    telegram_io.enviar_documento(111, str(ruta), "Reporte", teclado=comandos.teclado_menu("AAPL"))
+    assert capturado["url"].endswith("/sendDocument")
+    botones = json.loads(capturado["data"]["reply_markup"])["inline_keyboard"]
+    assert botones[0][0] == {"text": "1️⃣ KPIs", "callback_data": "kpis|AAPL"}

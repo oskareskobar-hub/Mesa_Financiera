@@ -1,6 +1,8 @@
 # Mesa Financiera en la nube: funciona con tu computadora apagada.
 #  · Cada 10 minutos revisa tus comandos de Telegram (/menu, /kpis, /fundamental, /tecnico,
 #    /valuacion, /analiza, /pdf) y los botones del menú, y responde.
+#  · Después se queda ESCUCHANDO 8 minutos: mientras tanto responde al instante (botones incluidos).
+#    En repositorios públicos los minutos de Actions son gratuitos.
 #  · También puedes lanzarlo a mano (incluso desde la app de GitHub en tu celular):
 #    Actions → mesa-financiera → Run workflow → escribe el ticker.
 name: mesa-financiera
@@ -38,7 +40,7 @@ permissions:
 jobs:
   mesa:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 14
     env:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -46,6 +48,7 @@ jobs:
       MODO_SIMULACION: ${{ inputs.simulacion && '1' || '0' }}
       TICKER: ${{ inputs.ticker }}  # se pasa como variable, nunca se pega dentro del comando
       SECCION: ${{ inputs.seccion }}
+      ESCUCHAR_MINUTOS: ${{ github.event_name == 'schedule' && '8' || '0' }}
       PDF: ${{ inputs.pdf && '1' || '' }}
     steps:
       - uses: actions/checkout@v7

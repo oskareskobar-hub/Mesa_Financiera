@@ -47,11 +47,15 @@ def main():
     print("\n" + "=" * 60 + "\nNOTA FINAL (Vera · Agente 3)\n" + "=" * 60)
     print(resultado["entrega_3_nota"])
     if args.telegram:
-        from mesa.telegram_io import enviar
-        enviar(config.TELEGRAM_CHAT_ID, resultado["entrega_3_nota"])
+        from mesa.comandos import teclado_menu
+        from mesa.telegram_io import enviar, enviar_documento
+        botones = teclado_menu(resultado["ticker"])                 # siempre al final, para elegir qué sigue
         if resultado.get("pdf"):
-            from mesa.telegram_io import enviar_documento
-            enviar_documento(config.TELEGRAM_CHAT_ID, resultado["pdf"], f"📄 Reporte de {resultado['ticker']}")
+            enviar(config.TELEGRAM_CHAT_ID, resultado["entrega_3_nota"])
+            enviar_documento(config.TELEGRAM_CHAT_ID, resultado["pdf"],
+                             f"📄 Reporte de {resultado['ticker']}\n¿Qué quieres hacer ahora?", teclado=botones)
+        else:
+            enviar(config.TELEGRAM_CHAT_ID, resultado["entrega_3_nota"], teclado=botones)
     print(f"\n💾 Evidencia guardada en: {resultado['archivo']}")
     if resultado.get("pdf"):
         print(f"📄 Reporte PDF: {resultado['pdf']}")

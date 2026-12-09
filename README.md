@@ -37,6 +37,10 @@ Escribe `/menu AAPL` y el bot responde con botones:
 
 Atajo: escribe el número y el ticker (`3 MSFT`). Los comandos aparecen también en el botón **Menú** de Telegram.
 
+**¿Qué tan rápido responde?** Con Colab o `python bot_continuo.py`, al instante. Con GitHub Actions, cada revisión
+programada (cada 10 minutos) atiende lo pendiente y luego **se queda escuchando 8 minutos**: si pulsas un botón
+en ese lapso, la respuesta llega en segundos; si no, en la siguiente revisión.
+
 ## Paso cero: crea tu propia copia
 
 👉 **[Usar esta plantilla](https://github.com/new?template_owner=eldamorales&template_name=mesa-financiera-telegram)**
@@ -48,7 +52,7 @@ Tu copia incluye todo, también la carpeta oculta `.github` con las automatizaci
 
 | Ruta | Cómo empezar | ¿Computadora encendida? |
 |---|---|---|
-| **A · Google Colab** | [Abrir el notebook en Colab](https://colab.research.google.com/github/eldamorales/mesa-financiera-telegram/blob/main/notebook/Mesa_Financiera_Telegram.ipynb) | Sí, con la pestaña abierta |
+| **A · Google Colab** | [Abrir el notebook en Colab](https://colab.research.google.com/github/oskareskobar-hub/Mesa_Financiera/blob/main/notebook/Mesa_Financiera_Telegram.ipynb) | Sí, con la pestaña abierta |
 | **B · GitHub Actions** | En tu copia: Settings → Secrets → Actions, y luego Actions → *mesa-financiera* → Run workflow | **No** |
 | **C · Claude Code** | claude.ai/code con tu copia, o `claude` en la terminal | No, en la versión web |
 | **D · Codex** | Codex en la nube o la CLI; lee `AGENTS.md` | No, en la nube |
@@ -59,7 +63,7 @@ Las instrucciones paso a paso están en [`docs/`](docs/): Guía del estudiante y
 ## Empezar en 1 minuto, sin llaves
 ```bash
 pip install -r requirements.txt pytest
-pytest -q                               # 34 passed
+pytest -q                               # 44 passed
 python analizar.py AAPL --simulacion    # la cadena completa con datos ficticios
 python analizar.py AAPL --simulacion --seccion tecnico   # una sola opción del menú
 python analizar.py AAPL --simulacion --pdf               # reporte PDF en salidas/

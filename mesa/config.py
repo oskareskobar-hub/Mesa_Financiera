@@ -32,6 +32,7 @@ MODO_CLASE = _bandera("MODO_CLASE", "1")                  # 1 = muestra cada ent
 MODO_SIMULACION = _bandera("MODO_SIMULACION") or not ANTHROPIC_API_KEY
 
 MAX_ANALISIS_POR_RUN = int(_texto("MAX_ANALISIS_POR_RUN", "3"))   # cuida el saldo de la API de Claude
+MAX_MENSAJES_ESCUCHA = int(_texto("MAX_MENSAJES_ESCUCHA", "15"))  # tope por corrida en modo escucha (Actions)
 CARPETA_SALIDAS = _texto("CARPETA_SALIDAS", "salidas")
 
 

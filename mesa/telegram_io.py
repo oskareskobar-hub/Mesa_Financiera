@@ -35,19 +35,25 @@ def _revisar(respuesta, que):
     return datos
 
 
-def enviar(chat_id, texto, teclado=None):
-    """Envía texto. teclado = lista de filas de botones [(texto, callback_data), ...] (opcional)."""
-    datos = {"chat_id": chat_id, "text": texto[:LIMITE_MENSAJE]}
+def _con_teclado(datos, teclado):
+    """teclado = lista de filas de botones [(texto, callback_data), ...]; se agrega al mensaje si existe."""
     if teclado:
         datos["reply_markup"] = json.dumps({"inline_keyboard": [
             [{"text": t, "callback_data": d} for t, d in fila] for fila in teclado]})
+    return datos
+
+
+def enviar(chat_id, texto, teclado=None):
+    """Envía texto, con botones debajo si se indica `teclado`."""
+    datos = _con_teclado({"chat_id": chat_id, "text": texto[:LIMITE_MENSAJE]}, teclado)
     return _revisar(requests.post(_url("sendMessage"), data=datos, timeout=20), "el mensaje")
 
 
-def enviar_documento(chat_id, ruta, leyenda=""):
-    """Envía un archivo (el reporte PDF) al chat."""
+def enviar_documento(chat_id, ruta, leyenda="", teclado=None):
+    """Envía un archivo (el reporte PDF) al chat, con botones debajo si se indica `teclado`."""
+    datos = _con_teclado({"chat_id": chat_id, "caption": leyenda[:1000]}, teclado)
     with open(ruta, "rb") as archivo:
-        respuesta = requests.post(_url("sendDocument"), data={"chat_id": chat_id, "caption": leyenda[:1000]},
+        respuesta = requests.post(_url("sendDocument"), data=datos,
                                   files={"document": (os.path.basename(ruta), archivo, "application/pdf")},
                                   timeout=60)
     return _revisar(respuesta, "el documento")
