@@ -59,7 +59,7 @@ Las instrucciones paso a paso están en [`docs/`](docs/): Guía del estudiante y
 ## Empezar en 1 minuto, sin llaves
 ```bash
 pip install -r requirements.txt pytest
-pytest -q                               # 33 passed
+pytest -q                               # 34 passed
 python analizar.py AAPL --simulacion    # la cadena completa con datos ficticios
 python analizar.py AAPL --simulacion --seccion tecnico   # una sola opción del menú
 python analizar.py AAPL --simulacion --pdf               # reporte PDF en salidas/

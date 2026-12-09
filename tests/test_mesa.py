@@ -213,3 +213,16 @@ def test_los_agentes_se_presentan_con_su_nombre():
     for nombre in ("Batuta", "Iris", "Euler", "Vera"):
         assert nombre in texto
     assert r["entrega_3_nota"].startswith(agentes.FIRMA_VERA)
+
+
+def test_notebook_sincronizado():
+    """El notebook de Colab copia los módulos de mesa/ con %%writefile: deben ser idénticos."""
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(raiz, "notebook", "Mesa_Financiera_Telegram.ipynb"), encoding="utf-8") as f:
+        celdas = ["".join(c["source"]) for c in json.load(f)["cells"] if c["cell_type"] == "code"]
+    escritos = {c.split("\n", 1)[0].split()[1]: c.split("\n", 1)[1] for c in celdas if c.startswith("%%writefile")}
+    assert {"mesa/agentes.py", "mesa/datos_yahoo.py", "mesa/reporte_pdf.py", "mesa/comandos.py"} <= set(escritos)
+    for ruta, contenido in escritos.items():
+        with open(os.path.join(raiz, ruta), encoding="utf-8") as f:
+            assert f.read().rstrip("\n") == contenido, f"{ruta} cambió: corre python scripts/generar_notebook.py"
+    assert not any("alphavantage" in c.lower() for c in celdas)
