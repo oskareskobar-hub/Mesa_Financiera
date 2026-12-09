@@ -37,6 +37,7 @@ ACCIONES = {
 
 
 def teclado_menu(ticker):
+    """Botones que aparecen SIEMPRE al final de cada reporte, para elegir qué hacer después."""
     return [[("1️⃣ KPIs", f"kpis|{ticker}"), ("2️⃣ Fundamental", f"fundamental|{ticker}")],
             [("3️⃣ Técnico", f"tecnico|{ticker}"), ("4️⃣ Valuación", f"valuacion|{ticker}")],
             [("🧠 Completo", f"analiza|{ticker}"), ("📄 PDF", f"pdf|{ticker}")]]
@@ -71,7 +72,8 @@ def ejecutar(chat_id, accion, ticker):
     if accion == "pdf":
         resultado = pipeline(ticker, avisar=avisar, pdf=True)
         enviar(chat_id, resultado["entrega_3_nota"])
-        enviar_documento(chat_id, resultado["pdf"], f"📄 Reporte financiero de {ticker} · Mesa Financiera")
+        enviar_documento(chat_id, resultado["pdf"], f"📄 Reporte financiero de {ticker} · Mesa Financiera\n"
+                                                     "¿Qué quieres hacer ahora?", teclado=teclado_menu(ticker))
     else:
         resultado = pipeline(ticker, avisar=avisar, seccion=None if accion == "analiza" else accion)
         enviar(chat_id, resultado["entrega_3_nota"], teclado=teclado_menu(ticker))
@@ -91,7 +93,8 @@ def _proteger(chat_id, accion, ticker_texto):
         return ejecutar(chat_id, accion, ticker)
     except Exception as error:
         enviar(chat_id, f"⚠️ No pude completar la solicitud ({type(error).__name__}). "
-                        "Revisa llaves y saldo, o intenta en unos minutos.")
+                        "Revisa llaves y saldo, o intenta en unos minutos.",
+               teclado=teclado_menu(ticker) if ticker else None)
         raise
 
 
